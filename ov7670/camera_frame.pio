@@ -1,0 +1,44 @@
+.define PUBLIC PIN_OFFS_PCLK    8
+.define PUBLIC PIN_OFFS_HREF     9
+.define PUBLIC PIN_OFFS_VSYNC    10
+
+.program camera_frame
+.wrap_target
+pull                          ; Pull number of lines from FIFO
+out Y, 32                     ; Store number of lines in Y
+pull                          ; Pull bytes-per-line from FIFO into OSR
+                              
+wait 0 pin PIN_OFFS_VSYNC     ; Wait for VSYNC rising edge
+wait 1 pin PIN_OFFS_VSYNC     
+
+loop_line:                    ; For each line in frame
+mov X, OSR                    ; Reload X with bytes-per-line
+wait 0 pin PIN_OFFS_HREF      ; Wait HSYNC rising edge
+wait 1 pin PIN_OFFS_HREF
+
+loop_byte:                    ; For each byte in line
+wait 1 pin PIN_OFFS_PCLK      ; Wait for PCLK to go high (rising edge)
+in PINS 8                     ; Shift in 1 byte of data
+wait 0 pin PIN_OFFS_PCLK      ; Wait for PCLK to go low (falling edge)
+jmp x-- loop_byte             ; Next byte
+
+; wait 0 pin PIN_OFFS_HREF      ; Wait for end of line
+
+jmp y-- loop_line             ; Next line
+
+irq wait 0                    ; Throw interrupt, wait for ack
+
+.wrap                         ; Next frame
+
+
+% c-sdk {
+void camera_frame_program_init(PIO pio, uint sm, uint offset, uint pin) {
+   pio_sm_set_consecutive_pindirs(pio, sm, pin, 11, false);
+   pio_sm_config c = camera_frame_program_get_default_config(offset);
+   sm_config_set_in_pins(&c, pin);
+   sm_config_set_in_shift(&c, false, true, 8);  // shift left, autopush every 8 bits
+   pio_sm_init(pio, sm, offset, &c);
+   // pio_sm_clear_fifos(pio, sm);
+   // pio_sm_restart(pio, sm);
+}
+%}
